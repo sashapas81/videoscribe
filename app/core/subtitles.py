@@ -10,6 +10,7 @@ import json
 import re
 from typing import List, Optional, Tuple
 
+from .media import ytdlp_options
 from .models import Segment, Transcript, Word
 from .segmenting import build_segments
 
@@ -118,8 +119,7 @@ def fetch(url: str, language: Optional[str], mode: str) -> Optional[Transcript]:
     try:
         import yt_dlp  # type: ignore
 
-        opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "socket_timeout": 30,
-                "writesubtitles": True, "writeautomaticsub": True}
+        opts = {**ytdlp_options(), "writesubtitles": True, "writeautomaticsub": True}
         with yt_dlp.YoutubeDL(opts) as ydl:
             info = ydl.extract_info(url, download=False)
             if info.get("_type") == "playlist":

@@ -3,13 +3,14 @@ from __future__ import annotations
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
+    QApplication, QCheckBox, QComboBox, QDialog, QDialogButtonBox, QFileDialog, QFormLayout,
     QGroupBox, QHBoxLayout, QLabel, QLineEdit, QPushButton, QRadioButton,
     QVBoxLayout, QWidget,
 )
 
 from ..config import LANGUAGES, WHISPER_MODELS, AppConfig
 from ..core import diarize
+from .style import THEMES, apply_style
 
 
 def _key_row(edit: QLineEdit) -> QWidget:
@@ -132,6 +133,9 @@ class SettingsDialog(QDialog):
         self.cmb_lang = QComboBox()
         for name, code in LANGUAGES:
             self.cmb_lang.addItem(name, code)
+        self.cmb_theme = QComboBox()
+        for name, code in THEMES:
+            self.cmb_theme.addItem(name, code)
         self.ed_outdir = QLineEdit()
         btn_browse = QPushButton("Обзор…")
 
@@ -149,6 +153,7 @@ class SettingsDialog(QDialog):
         rl.addWidget(btn_browse)
         f2.addRow("Язык видео по умолчанию:", self.cmb_lang)
         f2.addRow("Папка сохранения:", row)
+        f2.addRow("Тема оформления:", self.cmb_theme)
         root.addWidget(g_common)
 
         note = QLabel("Ключи хранятся локально в файле настроек на этом компьютере.")
@@ -197,6 +202,7 @@ class SettingsDialog(QDialog):
         i = self.cmb_lang.findData(c.default_language)
         self.cmb_lang.setCurrentIndex(max(0, i))
         self.ed_outdir.setText(c.output_dir)
+        self.cmb_theme.setCurrentIndex(max(0, self.cmb_theme.findData(c.theme)))
 
     def accept(self):
         c = self.cfg
@@ -213,5 +219,7 @@ class SettingsDialog(QDialog):
         c.default_language = self.cmb_lang.currentData()
         if self.ed_outdir.text().strip():
             c.output_dir = self.ed_outdir.text().strip()
+        c.theme = self.cmb_theme.currentData()
         c.save()
+        apply_style(QApplication.instance(), c.theme)
         super().accept()

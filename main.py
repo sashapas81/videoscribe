@@ -16,9 +16,11 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("VideoScribe")
     app.setOrganizationName("VideoScribe")
-    apply_style(app)
-
     win = MainWindow()
+    apply_style(app, win.cfg.theme)
+    # «Как в системе»: следовать за сменой темы Windows на ходу
+    app.styleHints().colorSchemeChanged.connect(
+        lambda *_: win.cfg.theme == "system" and apply_style(app, "system"))
     win.show()
     return app.exec()
 

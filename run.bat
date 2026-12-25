@@ -22,6 +22,9 @@ if not exist ".venv\Scripts\python.exe" (
     pip install -r requirements.txt || (echo Dependency install failed & pause & exit /b 1)
 ) else (
     call ".venv\Scripts\activate.bat"
+    rem YouTube changes often: an outdated yt-dlp fails with HTTP 403
+    echo Checking for yt-dlp updates...
+    python -m pip install -q --disable-pip-version-check --retries 0 --timeout 5 --upgrade "yt-dlp[default,deno]" || echo Update skipped, continuing with the installed version.
 )
 
 python scripts\prepare_assets.py --quiet
