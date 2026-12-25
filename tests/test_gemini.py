@@ -17,7 +17,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.config import AppConfig  # noqa: E402
-from app.core import ffmpeg_utils, pipeline  # noqa: E402
+from app.core import ffmpeg_utils, pipeline, segmenting  # noqa: E402
 from app.core.models import AppError, JobCancelled, JobSpec, Segment  # noqa: E402
 from app.engines import gemini  # noqa: E402
 from app.engines.base import EngineCallbacks  # noqa: E402
@@ -62,7 +62,7 @@ class ParseTest(unittest.TestCase):
         words = [(w, i * .4, i * .4 + .3) for i, w in enumerate(text.split())]
         segs, _ = gemini.parse_transcription(answer(part(text, words)), 0, 100)
         self.assertEqual(" ".join(s.text for s in segs), text.strip())
-        self.assertTrue(all(s.end - s.start <= gemini.MAX_SEGMENT_SEC for s in segs))
+        self.assertTrue(all(s.end - s.start <= segmenting.MAX_SEGMENT_SEC for s in segs))
 
     def test_unmatched_word_and_text_without_spaces(self):
         p = part("Цена 25 долларов.", [("Цена", 0, .5), ("двадцать пять", .5, 1), ("долларов", 1, 2)])

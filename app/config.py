@@ -57,6 +57,7 @@ class AppConfig:
     groq_api_key: str = ""
     openai_api_key: str = ""
     gemini_api_key: str = ""
+    auto_fallback: bool = True          # лимит исчерпан -> другой сервис, затем локально
     # Диаризация
     hf_token: str = ""
     # Общее
@@ -65,6 +66,7 @@ class AppConfig:
     # Последние значения UI
     last_diarize: bool = False
     last_translate_en: bool = False
+    last_subtitles: str = "manual"      # off/manual/any
 
     def __post_init__(self):
         if not self.output_dir:
@@ -99,12 +101,20 @@ class AppConfig:
 
     # -- helpers -------------------------------------------------------
 
-    def active_api_key(self) -> str:
+    def api_key(self, provider: str) -> str:
         return {
             "groq": self.groq_api_key,
             "openai": self.openai_api_key,
             "gemini": self.gemini_api_key,
-        }.get(self.cloud_provider, "")
+        }.get(provider, "")
+
+    def active_api_key(self) -> str:
+        return self.api_key(self.cloud_provider)
+
+    def translation_providers(self) -> list:
+        """Сервисы для перевода: выбранный, затем бесплатные, для которых есть ключ."""
+        names = dict.fromkeys((self.cloud_provider, "groq", "gemini"))
+        return [n for n in names if self.api_key(n).strip()]
 
     @property
     def uses_gemini(self) -> bool:
@@ -114,9 +124,12 @@ class AppConfig:
     def engine_label(self) -> str:
         if self.engine == "local":
             return f"Локальный Whisper ({self.local_model})"
-        prov = {"groq": "Groq", "openai": "OpenAI", "gemini": "Google Gemini"}.get(
-            self.cloud_provider, self.cloud_provider)
-        return f"Облачный API ({prov})"
+        return f"Облачный API ({self.provider_label(self.cloud_provider)})"
+
+    def provider_label(self, name: str) -> str:
+        if name == "local":
+            return f"локальный Whisper ({self.local_model})"
+        return {"groq": "Groq", "openai": "OpenAI", "gemini": "Google Gemini"}.get(name, name)
 
 
 # Языки для выпадающих списков: (название, код)
@@ -148,6 +161,7 @@ WHISPER_MODELS = [
     ("base", "base — ~140 МБ, быстрая"),
     ("small", "small — ~460 МБ, хороший баланс"),
     ("medium", "medium — ~1.5 ГБ, высокая точность"),
+    ("large-v3-turbo", "large-v3-turbo — ~1.6 ГБ, почти как large-v3, но намного быстрее"),
     ("large-v2", "large-v2 — ~3 ГБ, очень высокая точность"),
     ("large-v3", "large-v3 — ~3 ГБ, максимальная точность (как TurboScribe)"),
 ]

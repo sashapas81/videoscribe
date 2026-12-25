@@ -23,7 +23,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..config import LANGUAGES, AppConfig
-from ..core import diarize
+from ..core import diarize, subtitles
 from ..core.media import VIDEO_AUDIO_EXTS, looks_like_url, safe_filename
 from ..core.models import JobSpec, Transcript
 from ..exporters.common import ts_short
@@ -136,7 +136,16 @@ class MainWindow(QMainWindow):
         btn_go.clicked.connect(self._add_url_job)
         btn_file = QPushButton("Открыть файл…")
         btn_file.clicked.connect(self._open_files)
+        self.cmb_subs = QComboBox()
+        for name, mode in subtitles.MODES:
+            self.cmb_subs.addItem(name, mode)
+        self.cmb_subs.setCurrentIndex(max(0, self.cmb_subs.findData(self.cfg.last_subtitles)))
+        self.cmb_subs.setToolTip(
+            "Для ссылок: взять готовые субтитры на языке видео вместо распознавания —\n"
+            "за секунды и без лимитов. «Любые» включают автоматические, они менее точны.\n"
+            "С определением спикеров субтитры не используются.")
         row1.addWidget(self.ed_url, 1)
+        row1.addWidget(self.cmb_subs)
         row1.addWidget(btn_go)
         row1.addWidget(btn_file)
         root.addLayout(row1)
@@ -298,6 +307,7 @@ class MainWindow(QMainWindow):
             "translate_to_en": self.chk_translate_en.isChecked(),
             "diarize": self.chk_diarize.isChecked(),
             "num_speakers": self.cmb_speakers.currentData(),
+            "subtitles": self.cmb_subs.currentData(),
         }
 
     def _add_url_job(self):
@@ -687,6 +697,7 @@ class MainWindow(QMainWindow):
             self.worker.cancel()
             self.worker.wait(3000)
         self.cfg.last_diarize = self.chk_diarize.isChecked()
+        self.cfg.last_subtitles = self.cmb_subs.currentData()
         self.cfg.last_translate_en = self.chk_translate_en.isChecked()
         self.cfg.default_language = self.cmb_lang.currentData()
         self.cfg.save()

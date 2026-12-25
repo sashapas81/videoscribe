@@ -73,6 +73,7 @@ class JobSpec:
     translate_to_en: bool = False       # задача Whisper: перевод на английский
     diarize: bool = False               # определять спикеров
     num_speakers: Optional[int] = None  # None = авто
+    subtitles: str = "off"              # готовые субтитры сайта: off/manual/any
 
 
 class JobCancelled(Exception):
@@ -81,3 +82,15 @@ class JobCancelled(Exception):
 
 class AppError(Exception):
     """Ошибка с понятным пользователю сообщением."""
+
+
+class ServiceUnavailable(AppError):
+    """Сервис временно не может продолжать: лимит, сбой или нет связи.
+
+    partial — что уже распознано, resume_at — с какой секунды продолжать.
+    """
+
+    def __init__(self, message: str):
+        super().__init__(message)
+        self.partial: Optional[Transcript] = None
+        self.resume_at: float = 0.0

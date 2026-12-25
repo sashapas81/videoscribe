@@ -14,7 +14,7 @@ from typing import Optional
 
 import requests
 
-from .core.models import AppError, JobCancelled, Transcript
+from .core.models import AppError, JobCancelled, ServiceUnavailable, Transcript
 from .engines.base import EngineCallbacks
 from .engines import gemini
 from .engines.cloud import PROVIDERS
@@ -77,8 +77,9 @@ def _chat(provider: str, api_key: str, messages: list, cb: EngineCallbacks) -> s
         if r.status_code in (429, 500, 502, 503) and attempt < 3:
             time.sleep(3 * (attempt + 1))
             continue
-        raise AppError(f"{meta['label']}: ошибка API {r.status_code}:\n{r.text[:300]}")
-    raise AppError(f"Нет соединения с {meta['label']}: {last}")
+        kind = ServiceUnavailable if r.status_code in (429, 500, 502, 503) else AppError
+        raise kind(f"{meta['label']}: ошибка API {r.status_code}:\n{r.text[:300]}")
+    raise ServiceUnavailable(f"Нет соединения с {meta['label']}: {last}")
 
 
 def _parse_json_array(text: str) -> list:

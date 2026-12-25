@@ -98,6 +98,11 @@ class SettingsDialog(QDialog):
         self.cmb_provider.currentIndexChanged.connect(show_key_row)
         show_key_row()
         cloud_form.addRow("", keys_hint)
+        self.chk_fallback = QCheckBox("При лимите — перейти на другой сервис")
+        self.chk_fallback.setToolTip(
+            "Остаток записи распознает Groq или Google Gemini (если задан ключ),\n"
+            "а затем локальный Whisper. OpenAI сам не включается: он платный.")
+        cloud_form.addRow("", self.chk_fallback)
         v.addLayout(cloud_form)
         root.addWidget(g_engine)
 
@@ -164,6 +169,7 @@ class SettingsDialog(QDialog):
         root = self.layout()
         root.activate()
         need = root.totalHeightForWidth(max(self.width(), self.minimumWidth()))
+        need = min(need, self.screen().availableGeometry().height() - 40)
         if self.height() < need:
             self.resize(self.width(), need)
 
@@ -181,6 +187,7 @@ class SettingsDialog(QDialog):
         i = self.cmb_device.findData(c.device)
         self.cmb_device.setCurrentIndex(max(0, i))
         self.chk_vad.setChecked(c.vad_filter)
+        self.chk_fallback.setChecked(c.auto_fallback)
         i = self.cmb_provider.findData(c.cloud_provider)
         self.cmb_provider.setCurrentIndex(max(0, i))
         self.ed_groq.setText(c.groq_api_key)
@@ -197,6 +204,7 @@ class SettingsDialog(QDialog):
         c.local_model = self.cmb_model.currentData()
         c.device = self.cmb_device.currentData()
         c.vad_filter = self.chk_vad.isChecked()
+        c.auto_fallback = self.chk_fallback.isChecked()
         c.cloud_provider = self.cmb_provider.currentData()
         c.groq_api_key = self.ed_groq.text().strip()
         c.openai_api_key = self.ed_openai.text().strip()

@@ -7,7 +7,6 @@ generateContent, а ответ — это части (parts) с текстом, 
 from __future__ import annotations
 
 import base64
-import re
 import tempfile
 import time
 from pathlib import Path
@@ -16,7 +15,8 @@ from typing import Dict, List, Optional, Tuple
 import requests
 
 from ..core import chunking, ffmpeg_utils
-from ..core.models import AppError, JobCancelled, Segment, Transcript, Word
+from ..core.models import AppError, JobCancelled, Segment, ServiceUnavailable, Transcript, Word
+from ..core.segmenting import build_segments
 from .base import EngineCallbacks, TranscriptionEngine
 
 LABEL = "Google Gemini"
@@ -29,12 +29,6 @@ LLM_MODEL = "gemini-helium"
 # новой части сопоставляются с уже известными спикерами.
 DIARIZE_CHUNK_SEC = 12 * 60
 DIARIZE_OVERLAP_SEC = 120
-
-# Границы сегментов (субтитров), которые собираются из слов
-MAX_SEGMENT_SEC = 12.0
-MAX_SEGMENT_CHARS = 160
-MAX_WORD_GAP_SEC = 1.0
-_SENTENCE_END = re.compile(r"[.!?…。！？][\"'»”’)\]]*$")
 
 _ATTEMPTS = 4
 _MAX_RETRY_WAIT = 90.0
@@ -86,7 +80,7 @@ def generate(api_key: str, model: str, body: dict, cb: EngineCallbacks) -> dict:
             resp = requests.post(url, headers=headers, json=body, timeout=900)
         except requests.RequestException as e:
             if last:
-                raise AppError(f"Нет соединения с {LABEL}: {e}")
+                raise ServiceUnavailable(f"Нет соединения с {LABEL}: {e}")
             _sleep(2 * (attempt + 1), cb)
             continue
         if resp.status_code == 200:
@@ -99,8 +93,8 @@ def generate(api_key: str, model: str, body: dict, cb: EngineCallbacks) -> dict:
         if status == 403:
             raise AppError(f"{LABEL}: доступ запрещён (403):\n{message}")
         if status == 429 and daily:
-            raise AppError(f"{LABEL}: исчерпан дневной лимит запросов. Повторите завтра "
-                           "или выберите другого провайдера в Настройках.")
+            raise ServiceUnavailable(f"{LABEL}: исчерпан дневной лимит запросов. Повторите завтра "
+                                     "или выберите другого провайдера в Настройках.")
         wait = delay + 1 if delay is not None else 3.0 * (attempt + 1)
         if status in (429, 500, 502, 503, 504) and not last and wait <= _MAX_RETRY_WAIT:
             if status == 429:
@@ -108,8 +102,9 @@ def generate(api_key: str, model: str, body: dict, cb: EngineCallbacks) -> dict:
             _sleep(wait, cb)
             continue
         if status == 429:
-            raise AppError(f"{LABEL}: превышен лимит запросов (429). Подождите и повторите.")
-        raise AppError(f"{LABEL}: ошибка API {status}:\n{message}")
+            raise ServiceUnavailable(f"{LABEL}: превышен лимит запросов (429). Подождите и повторите.")
+        kind = ServiceUnavailable if status >= 500 else AppError
+        raise kind(f"{LABEL}: ошибка API {status}:\n{message}")
     raise AssertionError("unreachable")
 
 
@@ -182,32 +177,6 @@ def _align_words(text: str, infos: List[dict], start: float, end: float) -> List
     return out
 
 
-def _build_segments(items: List[Tuple[Word, str]], speaker: Optional[str]) -> List[Segment]:
-    """Сгруппировать слова в сегменты по предложениям, паузам и длине."""
-    segments: List[Segment] = []
-    words: List[Word] = []
-    text = ""
-
-    def flush():
-        nonlocal words, text
-        if text.strip():
-            segments.append(Segment(start=words[0].start, end=words[-1].end, text=text.strip(),
-                                    speaker=speaker, words=[w for w in words if w.text]))
-        words, text = [], ""
-
-    for w, piece in items:
-        if words and (w.start - words[-1].end > MAX_WORD_GAP_SEC
-                      or w.end - words[0].start > MAX_SEGMENT_SEC
-                      or len(text) + len(piece) > MAX_SEGMENT_CHARS):
-            flush()
-        words.append(w)
-        text += piece
-        if _SENTENCE_END.search(text.rstrip()):
-            flush()
-    flush()
-    return segments
-
-
 def parse_transcription(payload: dict, start: float, end: float) -> Tuple[List[Segment], Optional[str]]:
     """Ответ API для фрагмента [start, end) -> сегменты и код языка."""
     segments: List[Segment] = []
@@ -224,7 +193,7 @@ def parse_transcription(payload: dict, start: float, end: float) -> Tuple[List[S
             items = _align_words(text, tr["words"], start, end)
             for w, _ in items:
                 w.speaker = speaker
-            segments.extend(_build_segments(items, speaker))
+            segments.extend(build_segments(items, speaker))
         else:
             # Без таймкодов слов известны только границы: конец предыдущей реплики и фрагмента
             seg_start = segments[-1].end if segments else start
@@ -278,6 +247,7 @@ def _drop_before(segments: List[Segment], t: float) -> List[Segment]:
 
 class GeminiEngine(TranscriptionEngine):
     name = "gemini"
+    can_translate = False
 
     def __init__(self, api_key: str, diarize: bool = False):
         if not api_key.strip():
@@ -328,8 +298,12 @@ class GeminiEngine(TranscriptionEngine):
                 req_start = max(0.0, start - DIARIZE_OVERLAP_SEC) if self.diarize else start
                 mp3 = str(Path(tmp) / f"chunk_{i:03d}.mp3")
                 ffmpeg_utils.encode_chunk_mp3(wav_path, req_start, end, mp3)
-                part, lang = parse_transcription(
-                    self._request(mp3, language, cb), req_start, end)
+                try:
+                    payload = self._request(mp3, language, cb)
+                except ServiceUnavailable as e:
+                    e.partial, e.resume_at = self._result(segments, detected or language, start), start
+                    raise
+                part, lang = parse_transcription(payload, req_start, end)
                 detected = detected or lang
 
                 if self.diarize:
@@ -348,9 +322,13 @@ class GeminiEngine(TranscriptionEngine):
                 segments.extend(part)
 
         cb.progress(100.0)
+        return self._result(segments, detected or language, duration)
+
+    @staticmethod
+    def _result(segments: List[Segment], language: Optional[str], duration: float) -> Transcript:
         return Transcript(
             segments=segments,
-            language=(detected or language or "").split("-")[0] or None,
+            language=(language or "").split("-")[0] or None,
             duration=duration,
             engine=f"{LABEL} {STT_MODEL}",
         )
