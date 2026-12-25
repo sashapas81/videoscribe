@@ -16,6 +16,7 @@ import requests
 
 from .core.models import AppError, JobCancelled, Transcript
 from .engines.base import EngineCallbacks
+from .engines import gemini
 from .engines.cloud import PROVIDERS
 
 BATCH_SIZE = 35
@@ -36,7 +37,21 @@ TRANSLATE_TARGETS = [
 ]
 
 
+# Схема ответа для Gemini: массив {"i": номер, "t": перевод}
+_GEMINI_SCHEMA = {
+    "type": "ARRAY",
+    "items": {
+        "type": "OBJECT",
+        "properties": {"i": {"type": "INTEGER"}, "t": {"type": "STRING"}},
+        "required": ["i", "t"],
+    },
+}
+
+
 def _chat(provider: str, api_key: str, messages: list, cb: EngineCallbacks) -> str:
+    if provider == "gemini":
+        system, user = (m["content"] for m in messages)
+        return gemini.chat(api_key, system, user, _GEMINI_SCHEMA, cb)
     meta = PROVIDERS[provider]
     url = f"{meta['base_url']}/chat/completions"
     body = {
@@ -82,7 +97,7 @@ def translate_transcript(transcript: Transcript, target_lang: str,
     """Вернуть копию транскрипта с переведённым текстом сегментов."""
     cb = cb or EngineCallbacks()
     if not api_key.strip():
-        raise AppError("Для перевода нужен API-ключ (Groq или OpenAI) — задайте его в Настройках.")
+        raise AppError("Для перевода нужен API-ключ (Groq, OpenAI или Google Gemini) — задайте его в Настройках.")
 
     result = copy.deepcopy(transcript)
     for s in result.segments:

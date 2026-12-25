@@ -70,16 +70,21 @@ class SettingsDialog(QDialog):
         self.cmb_provider = QComboBox()
         self.cmb_provider.addItem("Groq — whisper-large-v3, быстрый и дешёвый", "groq")
         self.cmb_provider.addItem("OpenAI — whisper-1", "openai")
+        self.cmb_provider.addItem(
+            "Google Gemini — gemini-transcribe-1, сам определяет спикеров", "gemini")
         self.ed_groq = QLineEdit()
         self.ed_openai = QLineEdit()
+        self.ed_gemini = QLineEdit()
         keys_hint = QLabel(
             'Ключи: <a href="https://console.groq.com/keys">console.groq.com/keys</a> · '
-            '<a href="https://platform.openai.com/api-keys">platform.openai.com/api-keys</a>'
+            '<a href="https://platform.openai.com/api-keys">platform.openai.com/api-keys</a> · '
+            '<a href="https://aistudio.google.com/apikey">aistudio.google.com/apikey</a>'
         )
         keys_hint.setOpenExternalLinks(True)
         cloud_form.addRow("Провайдер:", self.cmb_provider)
         cloud_form.addRow("Ключ Groq:", _key_row(self.ed_groq))
         cloud_form.addRow("Ключ OpenAI:", _key_row(self.ed_openai))
+        cloud_form.addRow("Ключ Google Gemini:", _key_row(self.ed_gemini))
         cloud_form.addRow("", keys_hint)
         v.addLayout(cloud_form)
         root.addWidget(g_engine)
@@ -92,6 +97,7 @@ class SettingsDialog(QDialog):
         status = "установлены" if diarize.is_available() else \
             "не установлены — выполните install-diarization.bat"
         diar_hint = QLabel(
+            "Для Google Gemini ничего из этого не нужно — спикеров определяет сам сервис.<br>"
             f"Пакеты pyannote/torch: <b>{status}</b>.<br>"
             'Токен: <a href="https://huggingface.co/settings/tokens">huggingface.co/settings/tokens</a> '
             "(бесплатно). Затем примите условия моделей:<br>"
@@ -155,6 +161,7 @@ class SettingsDialog(QDialog):
         self.cmb_provider.setCurrentIndex(max(0, i))
         self.ed_groq.setText(c.groq_api_key)
         self.ed_openai.setText(c.openai_api_key)
+        self.ed_gemini.setText(c.gemini_api_key)
         self.ed_hf.setText(c.hf_token)
         i = self.cmb_lang.findData(c.default_language)
         self.cmb_lang.setCurrentIndex(max(0, i))
@@ -169,6 +176,7 @@ class SettingsDialog(QDialog):
         c.cloud_provider = self.cmb_provider.currentData()
         c.groq_api_key = self.ed_groq.text().strip()
         c.openai_api_key = self.ed_openai.text().strip()
+        c.gemini_api_key = self.ed_gemini.text().strip()
         c.hf_token = self.ed_hf.text().strip()
         c.default_language = self.cmb_lang.currentData()
         if self.ed_outdir.text().strip():

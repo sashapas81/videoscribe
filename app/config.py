@@ -53,9 +53,10 @@ class AppConfig:
     device: str = "auto"                # auto/cpu/cuda
     vad_filter: bool = True
     # Облачный движок
-    cloud_provider: str = "groq"        # groq/openai
+    cloud_provider: str = "groq"        # groq/openai/gemini
     groq_api_key: str = ""
     openai_api_key: str = ""
+    gemini_api_key: str = ""
     # Диаризация
     hf_token: str = ""
     # Общее
@@ -99,12 +100,22 @@ class AppConfig:
     # -- helpers -------------------------------------------------------
 
     def active_api_key(self) -> str:
-        return self.groq_api_key if self.cloud_provider == "groq" else self.openai_api_key
+        return {
+            "groq": self.groq_api_key,
+            "openai": self.openai_api_key,
+            "gemini": self.gemini_api_key,
+        }.get(self.cloud_provider, "")
+
+    @property
+    def uses_gemini(self) -> bool:
+        """Распознаёт ли Gemini (он сам определяет спикеров)."""
+        return self.engine == "cloud" and self.cloud_provider == "gemini"
 
     def engine_label(self) -> str:
         if self.engine == "local":
             return f"Локальный Whisper ({self.local_model})"
-        prov = "Groq" if self.cloud_provider == "groq" else "OpenAI"
+        prov = {"groq": "Groq", "openai": "OpenAI", "gemini": "Google Gemini"}.get(
+            self.cloud_provider, self.cloud_provider)
         return f"Облачный API ({prov})"
 
 

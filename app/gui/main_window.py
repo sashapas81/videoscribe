@@ -81,7 +81,7 @@ class TranslateDialog(QDialog):
         self.ed_custom.setPlaceholderText("например: грузинский")
         form.addRow("Язык:", self.cmb)
         form.addRow("Или свой:", self.ed_custom)
-        note = QLabel("Перевод выполняется через облачный API (Groq или OpenAI) —\n"
+        note = QLabel("Перевод выполняется через облачный API (Groq, OpenAI или Gemini) —\n"
                       "нужен ключ в Настройках. Таймкоды и спикеры сохраняются.")
         note.setObjectName("hint")
         form.addRow(note)
@@ -152,24 +152,26 @@ class MainWindow(QMainWindow):
         row2.addWidget(self.cmb_lang)
 
         self.chk_diarize = QCheckBox("Определять спикеров")
-        self.chk_diarize.setChecked(self.cfg.last_diarize and diarize.is_available())
+        self.chk_diarize.setChecked(
+            self.cfg.last_diarize and (self.cfg.uses_gemini or diarize.is_available()))
         self.chk_diarize.setToolTip(
-            "Разметка «кто говорит» (pyannote). Требует установленных пакетов "
-            "диаризации и токена Hugging Face в Настройках.")
+            "Разметка «кто говорит». Google Gemini делает её сам; для остальных движков "
+            "нужны пакеты диаризации (pyannote) и токен Hugging Face в Настройках.")
         row2.addWidget(self.chk_diarize)
 
         self.cmb_speakers = QComboBox()
         self.cmb_speakers.addItem("Спикеров: авто", None)
         for n in range(2, 9):
             self.cmb_speakers.addItem(f"Спикеров: {n}", n)
-        self.cmb_speakers.setEnabled(self.chk_diarize.isChecked())
-        self.chk_diarize.toggled.connect(self.cmb_speakers.setEnabled)
+        self.cmb_speakers.setToolTip("Google Gemini определяет число спикеров только автоматически.")
+        self._update_speakers_enabled()
+        self.chk_diarize.toggled.connect(self._update_speakers_enabled)
         row2.addWidget(self.cmb_speakers)
 
         self.chk_translate_en = QCheckBox("Сразу перевести на английский")
         self.chk_translate_en.setChecked(self.cfg.last_translate_en)
         self.chk_translate_en.setToolTip(
-            "Встроенный режим Whisper: распознать и перевести на английский за один проход.")
+            "Whisper распознаёт и переводит за один проход, Google Gemini — отдельным шагом.")
         row2.addWidget(self.chk_translate_en)
 
         row2.addStretch(1)
@@ -323,7 +325,12 @@ class MainWindow(QMainWindow):
             spec = JobSpec(source_type="file", source=p, **self._current_options())
             self._enqueue(spec, Path(p).name)
 
+    def _update_speakers_enabled(self, *_):
+        self.cmb_speakers.setEnabled(self.chk_diarize.isChecked() and not self.cfg.uses_gemini)
+
     def _diarize_ready(self) -> bool:
+        if self.cfg.uses_gemini:
+            return True
         if not diarize.is_available():
             QMessageBox.warning(
                 self, "Диаризация",
@@ -599,7 +606,7 @@ class MainWindow(QMainWindow):
         key = self.cfg.active_api_key()
         if not key:
             QMessageBox.warning(self, "Перевод",
-                                "Для перевода нужен API-ключ Groq или OpenAI — задайте его в Настройках.")
+                                "Для перевода нужен API-ключ Groq, OpenAI или Google Gemini — задайте его в Настройках.")
             return
         dlg = TranslateDialog(self)
         if dlg.exec() != QDialog.Accepted:
@@ -638,6 +645,7 @@ class MainWindow(QMainWindow):
         dlg = SettingsDialog(self.cfg, self)
         if dlg.exec() == QDialog.Accepted:
             self._update_engine_label()
+            self._update_speakers_enabled()
 
     def _update_engine_label(self):
         self.lbl_engine.setText(f"Движок: {self.cfg.engine_label()}")
