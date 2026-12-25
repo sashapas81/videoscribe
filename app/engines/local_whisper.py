@@ -39,6 +39,11 @@ class LocalWhisperEngine(TranscriptionEngine):
         self._model = None
         self._loaded_key = None
 
+    @property
+    def can_translate(self) -> bool:
+        # turbo не обучали переводу: вместо английского она вернёт исходный язык
+        return "turbo" not in self.model_name
+
     # -- модель ---------------------------------------------------------
 
     def _load_model(self, cb: EngineCallbacks):

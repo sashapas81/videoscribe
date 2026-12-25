@@ -26,6 +26,11 @@ class TranscriptionEngine(ABC):
 
     name: str = "engine"
 
+    @property
+    def can_translate(self) -> bool:
+        """Умеет ли переводить на английский при распознавании (task="translate")."""
+        return True
+
     @abstractmethod
     def transcribe(self, wav_path: str, *,
                    language: Optional[str] = None,

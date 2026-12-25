@@ -13,7 +13,9 @@ from typing import List, Optional
 import requests
 
 from ..core import chunking, ffmpeg_utils
-from ..core.models import AppError, JobCancelled, Segment, Transcript, Word
+from ..core.models import (
+    AppError, JobCancelled, Segment, ServiceUnavailable, Transcript, Word,
+)
 from .base import EngineCallbacks, TranscriptionEngine
 
 PROVIDERS = {
@@ -36,14 +38,27 @@ PROVIDERS = {
 _RETRY_STATUSES = {429, 500, 502, 503, 504}
 
 
+# Дольше не ждём: часовой или дневной лимит — лучше перейти к другому сервису
+_MAX_RETRY_WAIT = 60.0
+
+
+def _retry_wait(resp, default: float) -> float:
+    """Сколько ждать до повтора: по заголовку Retry-After, если он есть."""
+    try:
+        return float(resp.headers["retry-after"])
+    except (KeyError, ValueError):
+        return default
+
+
 def _api_error(provider_label: str, status: int, body: str) -> AppError:
     if status == 401:
         return AppError(f"{provider_label}: неверный API-ключ (401). Проверьте ключ в настройках.")
     if status == 429:
-        return AppError(f"{provider_label}: превышен лимит запросов (429). Подождите и повторите.")
+        return ServiceUnavailable(f"{provider_label}: превышен лимит запросов (429). Подождите и повторите.")
     if status == 413:
         return AppError(f"{provider_label}: файл слишком большой (413).")
-    return AppError(f"{provider_label}: ошибка API {status}:\n{body[:300]}")
+    kind = ServiceUnavailable if status >= 500 else AppError
+    return kind(f"{provider_label}: ошибка API {status}:\n{body[:300]}")
 
 
 class CloudEngine(TranscriptionEngine):
@@ -87,11 +102,16 @@ class CloudEngine(TranscriptionEngine):
                 data = {k: v for k, v in data.items() if k != "timestamp_granularities[]"}
                 data["timestamp_granularities[]"] = ["segment"]
                 continue
-            if resp.status_code in _RETRY_STATUSES and attempt < 3:
-                time.sleep(3 * (attempt + 1))
+            wait = _retry_wait(resp, 3.0 * (attempt + 1))
+            if resp.status_code in _RETRY_STATUSES and attempt < 3 and wait <= _MAX_RETRY_WAIT:
+                deadline = time.monotonic() + wait
+                while time.monotonic() < deadline:
+                    if cb.is_cancelled():
+                        raise JobCancelled()
+                    time.sleep(min(0.5, wait))
                 continue
             raise _api_error(self.meta["label"], resp.status_code, resp.text)
-        raise AppError(f"Нет соединения с {self.meta['label']}: {last_err}")
+        raise ServiceUnavailable(f"Нет соединения с {self.meta['label']}: {last_err}")
 
     # -- транскрибация ------------------------------------------------------
 
@@ -137,7 +157,12 @@ class CloudEngine(TranscriptionEngine):
                 if prev_tail:
                     data["prompt"] = prev_tail[-600:]
 
-                payload = self._post_audio(endpoint, mp3, data, cb)
+                try:
+                    payload = self._post_audio(endpoint, mp3, data, cb)
+                except ServiceUnavailable as e:
+                    e.partial = self._result(segments, detected_lang or language, task, start)
+                    e.resume_at = start
+                    raise
 
                 if not detected_lang:
                     detected_lang = payload.get("language")
@@ -165,12 +190,16 @@ class CloudEngine(TranscriptionEngine):
                     prev_tail = " ".join(x.text for x in segments[-6:])
 
         cb.progress(100.0)
+        return self._result(segments, detected_lang or language, task, duration)
+
+    def _result(self, segments: List[Segment], language: Optional[str], task: str,
+                duration: float) -> Transcript:
         lang_map = {"russian": "ru", "english": "en", "ukrainian": "uk"}
-        if detected_lang:
-            detected_lang = lang_map.get(detected_lang.lower(), detected_lang)
+        if language:
+            language = lang_map.get(language.lower(), language)
         return Transcript(
             segments=segments,
-            language="en" if task == "translate" else (detected_lang or language),
+            language="en" if task == "translate" else language,
             duration=duration,
             engine=f"{self.meta['label']} {self.meta['stt_model']}",
         )

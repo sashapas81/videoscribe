@@ -135,6 +135,14 @@ def encode_chunk_mp3(src_wav: str, start: float, end: float, dst_mp3: str,
         raise AppError(f"Ошибка сжатия аудио:\n{tail}")
 
 
+def cut_wav(src_wav: str, start: float, dst_wav: str) -> None:
+    """Скопировать WAV от секунды start до конца."""
+    proc = _run([find_ffmpeg(), "-hide_banner", "-y", "-ss", f"{start:.3f}", "-i", src_wav,
+                 "-c:a", "pcm_s16le", "-loglevel", "error", dst_wav])
+    if proc.returncode != 0:
+        raise AppError("Ошибка нарезки аудио:\n" + proc.stderr.decode("utf-8", "replace")[-300:])
+
+
 _SIL_START_RE = re.compile(r"silence_start:\s*([\d.]+)")
 _SIL_END_RE = re.compile(r"silence_end:\s*([\d.]+)")
 
