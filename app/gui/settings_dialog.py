@@ -71,20 +71,32 @@ class SettingsDialog(QDialog):
         self.cmb_provider.addItem("Groq — whisper-large-v3, быстрый и дешёвый", "groq")
         self.cmb_provider.addItem("OpenAI — whisper-1", "openai")
         self.cmb_provider.addItem(
-            "Google Gemini — gemini-transcribe-1, сам определяет спикеров", "gemini")
+            "Google Gemini — сам определяет спикеров", "gemini")
         self.ed_groq = QLineEdit()
         self.ed_openai = QLineEdit()
         self.ed_gemini = QLineEdit()
         keys_hint = QLabel(
-            'Ключи: <a href="https://console.groq.com/keys">console.groq.com/keys</a> · '
-            '<a href="https://platform.openai.com/api-keys">platform.openai.com/api-keys</a> · '
-            '<a href="https://aistudio.google.com/apikey">aistudio.google.com/apikey</a>'
+            'Получить ключ: <a href="https://console.groq.com/keys">Groq</a> · '
+            '<a href="https://platform.openai.com/api-keys">OpenAI</a> · '
+            '<a href="https://aistudio.google.com/apikey">Google Gemini</a>'
         )
         keys_hint.setOpenExternalLinks(True)
         cloud_form.addRow("Провайдер:", self.cmb_provider)
-        cloud_form.addRow("Ключ Groq:", _key_row(self.ed_groq))
-        cloud_form.addRow("Ключ OpenAI:", _key_row(self.ed_openai))
-        cloud_form.addRow("Ключ Google Gemini:", _key_row(self.ed_gemini))
+        # Видно поле ключа только выбранного провайдера — окно остаётся компактным
+        key_rows = {}
+        for prov, label, edit in (("groq", "Ключ Groq:", self.ed_groq),
+                                  ("openai", "Ключ OpenAI:", self.ed_openai),
+                                  ("gemini", "Ключ Google Gemini:", self.ed_gemini)):
+            key_rows[prov] = _key_row(edit)
+            cloud_form.addRow(label, key_rows[prov])
+
+        def show_key_row():
+            for prov, row in key_rows.items():
+                cloud_form.setRowVisible(row, prov == self.cmb_provider.currentData())
+            self._fit_height()
+
+        self.cmb_provider.currentIndexChanged.connect(show_key_row)
+        show_key_row()
         cloud_form.addRow("", keys_hint)
         v.addLayout(cloud_form)
         root.addWidget(g_engine)
@@ -146,6 +158,18 @@ class SettingsDialog(QDialog):
         root.addWidget(buttons)
 
         self._load()
+
+    def _fit_height(self):
+        """Не дать полям сплющиться: Qt не учитывает высоту подписей с переносом строк."""
+        root = self.layout()
+        root.activate()
+        need = root.totalHeightForWidth(max(self.width(), self.minimumWidth()))
+        if self.height() < need:
+            self.resize(self.width(), need)
+
+    def showEvent(self, e):
+        super().showEvent(e)
+        self._fit_height()
 
     # -------------------------------------------------------------------
 
