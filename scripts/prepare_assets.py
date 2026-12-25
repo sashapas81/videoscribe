@@ -20,6 +20,11 @@ FONT_FILES = ["DejaVuSans.ttf", "DejaVuSans-Bold.ttf"]
 QUIET = "--quiet" in sys.argv
 
 
+# Консоль Windows может не уметь кириллицу — сообщения не должны ронять сборку
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(errors="replace")
+
+
 def log(msg: str) -> None:
     if not QUIET:
         print(msg)
