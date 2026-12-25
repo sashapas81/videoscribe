@@ -6,10 +6,14 @@ datas = [("assets", "assets")]
 binaries = []
 hiddenimports = []
 
+# Deno выполняет JavaScript плеера YouTube; путь передаётся в yt-dlp (app/core/media.py)
+from deno import find_deno_bin
+binaries.append((find_deno_bin(), "bin"))
+
 # Пакеты с данными/бинарниками, которые нужно собрать целиком.
 # av/onnxruntime/ctranslate2 обычно подхватываются хуками, но собираем
 # явно (в try) для надёжности на разных версиях.
-for pkg in ["faster_whisper", "imageio_ffmpeg", "docx", "fpdf",
+for pkg in ["faster_whisper", "imageio_ffmpeg", "docx", "fpdf", "yt_dlp_ejs",
             "av", "onnxruntime", "ctranslate2"]:
     try:
         d, b, h = collect_all(pkg)

@@ -63,6 +63,7 @@ class AppConfig:
     # Общее
     default_language: str = ""          # "" = авто, иначе код ISO ("ru", "en", ...)
     output_dir: str = ""
+    theme: str = "dark"                 # system/dark/light
     # Последние значения UI
     last_diarize: bool = False
     last_translate_en: bool = False

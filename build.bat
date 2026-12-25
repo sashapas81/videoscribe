@@ -13,6 +13,7 @@ call ".venv\Scripts\activate.bat"
 
 python -m pip install --upgrade pip
 pip install -r requirements.txt || (echo Dependency install failed & pause & exit /b 1)
+python -m pip install --upgrade "yt-dlp[default,deno]" || (echo yt-dlp update failed & pause & exit /b 1)
 pip install pyinstaller pillow || (echo PyInstaller install failed & pause & exit /b 1)
 python scripts\prepare_assets.py || (echo Asset preparation failed & pause & exit /b 1)
 

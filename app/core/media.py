@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+import sys
 from pathlib import Path
 from typing import Callable, Optional, Tuple
 
@@ -22,6 +23,23 @@ def looks_like_url(text: str) -> bool:
 def safe_filename(name: str, max_len: int = 80) -> str:
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name).strip(" .")
     return (name[:max_len] or "transcript").strip()
+
+
+# Если YouTube отвечает 403 на обычный способ, пробуем другие его плееры
+_YOUTUBE_FALLBACK_CLIENTS = ["web_embedded", "tv"]
+_YOUTUBE_RE = re.compile(r"^https?://([\w-]+\.)*(youtube\.com|youtu\.be|youtube-nocookie\.com)/", re.IGNORECASE)
+
+
+def ytdlp_options() -> dict:
+    """Общие параметры yt-dlp для скачивания и субтитров."""
+    opts = {"quiet": True, "no_warnings": True, "noprogress": True, "noplaylist": True, "socket_timeout": 30}
+    if getattr(sys, "frozen", False):
+        # В собранной программе Deno лежит внутри; из исходников yt-dlp находит его сам
+        name = "deno.exe" if sys.platform == "win32" else "deno"
+        deno = Path(getattr(sys, "_MEIPASS", "")) / "bin" / name
+        if deno.is_file():
+            opts["js_runtimes"] = {"deno": {"path": str(deno)}}
+    return opts
 
 
 class _CancelHook(Exception):
@@ -58,16 +76,13 @@ def download_audio(url: str, dest_dir: str,
         # Только аудио — быстрее и не требует склейки видео+аудио
         "format": "bestaudio/best",
         "outtmpl": str(dest / "source.%(ext)s"),
-        "noplaylist": True,
-        "quiet": True,
-        "no_warnings": True,
         "progress_hooks": [hook],
         "retries": 3,
-        "socket_timeout": 30,
+        **ytdlp_options(),
     }
 
-    try:
-        with yt_dlp.YoutubeDL(ydl_opts) as ydl:
+    def fetch(opts: dict) -> Tuple[str, str, float]:
+        with yt_dlp.YoutubeDL(opts) as ydl:
             if message:
                 message("Получение информации о видео…")
             info = ydl.extract_info(url, download=False)
@@ -83,7 +98,20 @@ def download_audio(url: str, dest_dir: str,
             info = ydl.extract_info(url, download=True)
             if info.get("_type") == "playlist":
                 info = (info.get("entries") or [info])[0]
-            path = ydl.prepare_filename(info)
+            return ydl.prepare_filename(info), title, duration
+
+    try:
+        try:
+            path, title, duration = fetch(ydl_opts)
+        except yt_dlp.utils.DownloadError as e:
+            if "403" not in str(e) or not _YOUTUBE_RE.match(url):
+                raise
+            if message:
+                message("YouTube отказал в скачивании, пробую другой способ…")
+            for f in dest.glob("source.*"):     # недокачанное от первой попытки
+                f.unlink()
+            path, title, duration = fetch({**ydl_opts, "extractor_args": {
+                "youtube": {"player_client": _YOUTUBE_FALLBACK_CLIENTS}}})
     except _CancelHook:
         raise JobCancelled()
     except AppError:
@@ -93,6 +121,12 @@ def download_audio(url: str, dest_dir: str,
         if isinstance(e.__cause__, _CancelHook) or "_CancelHook" in txt:
             raise JobCancelled()
         low = txt.lower()
+        if "403" in low:
+            raise AppError(
+                "Сайт отказал в скачивании (403). Обычно это значит, что модуль загрузки yt-dlp "
+                f"устарел (сейчас {yt_dlp.version.__version__}).\n"
+                "Установите свежую версию VideoScribe или перезапустите run.bat — он обновит модуль.\n"
+                "Либо скачайте видео вручную и откройте его как файл.")
         if "private video" in low or "this video is private" in low:
             raise AppError("Видео приватное — доступ по этой ссылке закрыт.")
         if "confirm your age" in low or "age-restricted" in low or "age restricted" in low:

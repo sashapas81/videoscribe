@@ -10,6 +10,10 @@ on:
 permissions:
   contents: write
 
+# Консоль раннера не в UTF-8: без этого Python падает на выводе кириллицы
+env:
+  PYTHONUTF8: "1"
+
 jobs:
   build:
     runs-on: windows-latest
@@ -52,8 +56,9 @@ jobs:
       - name: Build installer
         shell: pwsh
         run: |
-          $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
-          if (-not (Test-Path $iscc)) { $iscc = "$env:ProgramFiles\Inno Setup 6\ISCC.exe" }
+          $iscc = Get-ChildItem "${env:ProgramFiles(x86)}\Inno Setup *\ISCC.exe", "$env:ProgramFiles\Inno Setup *\ISCC.exe" -ErrorAction SilentlyContinue |
+            Select-Object -First 1 -ExpandProperty FullName
+          if (-not $iscc) { throw "Inno Setup not found" }
           & $iscc /DMyAppVersion=1.0.${{ github.run_number }} installer.iss
           if (-not (Test-Path "VideoScribe-Setup.exe")) { throw "installer not produced" }
 
